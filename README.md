@@ -100,7 +100,8 @@ It installs from GitHub; nothing is published to npm. In any project:
 npx -y -p github:naman10parikh/agentcast agentcast dispatch "audit the login endpoint for injection and leaked secrets"
 # → security-reviewer
 npx -y -p github:naman10parikh/agentcast agentcast add security-reviewer
-# added security-reviewer → .claude/agents/security-reviewer.md  (valid)
+# added security-reviewer → /path/to/your-project/.claude/agents/security-reviewer.md
+#   valid: Claude Code will offer it as a sub-agent in this project
 npx -y -p github:naman10parikh/agentcast agentcast score --dir .claude/agents
 # ✓ security-reviewer.md  10/10
 ```
@@ -171,8 +172,9 @@ and 12 plain-language routing tasks that must land on the right persona (90% or 
 ### Dispatch, trial and memory
 
 - `agentcast dispatch "<task>"` routes by keywords, with no model call, and prints the install command.
-- `agentcast trial <file>` lists a persona's tools, permission mode and every command in its `hooks` or inline
-  `mcpServers`. With `--sandbox=e2b` it writes the persona into a project inside a fresh E2B Firecracker VM, runs
+- `agentcast trial <file>` lists a persona's tools, permission mode and the commands in its `hooks` or inline
+  `mcpServers` that sit on their own `command:` line. It misses commands written on one line, as in `hooks: {...}`, and
+  it does not show MCP `args`, so read the front matter yourself before you trust a count of 0. With `--sandbox=e2b` it writes the persona into a project inside a fresh E2B Firecracker VM, runs
   each command with a synthetic event on stdin, reports exit code and output, and kills the VM.
 - `agentcast recall "<query>"` searches its memory (`identity/`), the library and the skills.
 - Every command, hook and MCP call appends one line to `observability/runs.jsonl`.

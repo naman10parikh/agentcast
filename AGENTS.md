@@ -17,7 +17,7 @@ before you install it, running any commands it carries inside an E2B microVM.
 | ------- | ---- | --------------- |
 | CLI | `npx -y -p github:naman10parikh/agentcast agentcast list` | The library: id, job and tools |
 | CLI | `agentcast add <id> [--dir=.claude/agents] [--force]` | Copies a persona into the project and validates it |
-| CLI | `agentcast validate [--dir <path> \| --file <path> \| --library]` | Every problem Claude Code would reject or ignore; exit 1 on errors |
+| CLI | `agentcast validate [--dir <path> \| --file <path> \| --library]` | Problems with the path, required keys, name, `allowed-tools` and fixed values such as `model`; it does not flag unknown or misspelled keys; exit 1 on errors |
 | CLI | `agentcast score [--dir <path> \| --file <path> \| --library]` | The rubric score (0 to 10, pass at 7) with notes |
 | CLI | `agentcast dispatch [--json] "<task>"` | The best persona for a task and the command that installs it |
 | CLI | `agentcast trial <file\|id> [--sandbox=e2b]` | Tools, permission mode and the commands a persona carries; with E2B, what each command did |
@@ -27,7 +27,9 @@ before you install it, running any commands it carries inside an E2B microVM.
 | Sub-agents | `.claude/agents/persona-auditor.md`, `.claude/agents/persona-caster.md` | An auditor that reports; a caster that installs |
 | Hook | `hooks/persona-guard.mjs` (PostToolUse on Write, Edit, MultiEdit) | Tells the agent when a persona it wrote has problems |
 
-`--sandbox=e2b` needs `E2B_API_KEY` in the environment and the optional `e2b` package (installed with agentcast).
+Inside this checkout, run `node bin/agentcast.mjs <command>`. The `npx ... github:` form runs the version on GitHub, not your edits.
+
+`--sandbox=e2b` needs `E2B_API_KEY` in the environment and the optional `e2b` package (in a clone, run `npm install` once).
 
 ## Layout
 
@@ -39,12 +41,12 @@ eval/            eval.mjs (the rubric), golden.mjs + golden.json (validator and 
 dispatch/        dispatch.mjs: task → persona
 lib/             trial.mjs (inspect, run in E2B), recall.mjs (memory search)
 hooks/           persona-guard.mjs and hooks.json (the plugin's hooks)
-observability/   run-log.mjs → runs.jsonl, one line per command, hook and MCP call
+observability/   run-log.mjs → runs.jsonl, one line per command (except `show`), hook and MCP call
 identity/        SOUL, BRAND, HEARTBEAT, MEMORY, LEARNINGS
 skills/          the three skills       .claude/agents/   the two personas
 scripts/         field-drift.mjs: the nightly check against Claude Code's docs
 tests/           node:test suites
-dsip.json        the self-improvement contract (honest level L2)
+dsip.json        the self-improvement contract
 ```
 
 ## Adding a persona to the library
@@ -52,15 +54,23 @@ dsip.json        the self-improvement contract (honest level L2)
 1. Write `library/<name>.md` (the `persona-scaffold` skill has the template): `name`, `description`, a minimal
    `tools` list, no `model` line, an `## Output Format` section, and "DO NOT MODIFY FILES" if it is read-only.
 2. `node validator/validate.mjs --library` must pass and `node eval/eval.mjs --library` must score it 7 or more.
-3. Add a routing entry to `dispatch/dispatch.mjs` and a golden task to `eval/golden.json`.
-4. Add it to the README table and to `agents` in `.claude-plugin/plugin.json`.
+3. Add a routing entry to `dispatch/dispatch.mjs` and a golden task to `eval/golden.json`. Keywords match anywhere in the
+   text, so `auth` also matches `author`. On a tie, the earlier entry wins.
+4. Add it to the README table, `agents` in `.claude-plugin/plugin.json`, `personas` in `.claude-plugin/manifest.json`,
+   the table in `identity/MEMORY.md`, and the library list in `llms.txt`. Update the lists that name all six personas at
+   the top of this file, in the README introduction and in `docs/README.md`.
 5. Commit with `feat(library): add <name> persona`.
 
 ## Working on agentcast
 
-- `npm test` (node:test, no dependencies) and `npm run eval` must pass; CI runs both on every pull request.
+- Done means this exits 0: `npm test && npm run validate && npm run eval && node bin/agentcast.mjs validate --dir .claude/agents`.
+  Run it after every change and before you commit. It needs no install. CI runs the same four checks on every push and
+  pull request.
+- These checks look at structure and routing only. They do not show that a persona helps. After you change what a persona
+  tells the model, run it on a small task with a known answer, with and without the persona, and report both results.
+  If you could not run it, say so.
 - New sub-agent fields in Claude Code: update `KNOWN_FIELDS` and the value checks in `validator/validate.mjs`,
-  add golden cases, and update `identity/MEMORY.md`. The nightly loop opens an issue when the docs change.
+  add golden cases, change the field count in `tests/core.test.mjs`, and update `identity/MEMORY.md` and the README. The nightly loop opens an issue when the docs change.
 
 ## What not to do
 
@@ -68,5 +78,16 @@ dsip.json        the self-improvement contract (honest level L2)
 - Do not use `allowed-tools` in a sub-agent; Claude Code ignores it there and the persona gets every tool.
 - Do not nest personas (`agents/agents/`); keep one flat level.
 - Do not run an outside persona's commands on this machine; trial them with `--sandbox=e2b`.
+- Do not take `commands it carries: 0` from `trial` as proof that a persona is safe. It misses hooks and MCP servers
+  written on one line, and it leaves out MCP `args`. `--sandbox=e2b` runs only the commands on that list, so it misses the same
+  ones. Read the front matter yourself.
 - Do not print or commit keys; E2B reads `E2B_API_KEY` from the environment only.
 - Do not merge from the improvement loop; it opens issues, a person merges.
+
+## Where the harness is
+
+- `.claude/settings.json` wires the hooks for Claude Code sessions in this checkout. It allows every `node` command without asking (`Bash(node *)`), not only agentcast's own, so never use `node` to run code from an outside persona or to read a key file. The guards match known command patterns and do not catch that.
+- `.claude/hooks/` holds two guards. `block-dangerous-commands.cjs` refuses commands such as `git push --force`,
+  `git reset --hard` and `git clean -f`. `protect-secrets.cjs` refuses to open key files such as `.env`. If you change a
+  guard, run `check-guards.mjs` beside them; its second line gives the command.
+- `.claude/agents/` holds this repository's two sub-agents. `skills/` and `hooks/` in the root are part of the plugin.

@@ -25,7 +25,7 @@ that passes the validator and scores ≥7/10 on the eval rubric.
    npx -y -p github:naman10parikh/agentcast agentcast validate --file <path>
    npx -y -p github:naman10parikh/agentcast agentcast score --file <path>
    ```
-6. **If target is library** — move to `library/<name>.md` and update README table
+6. **If target is library**: move it to `library/<name>.md`, then follow "Adding a persona to the library" in `AGENTS.md`. The README table is only one of the lists to update
 
 ## Template
 

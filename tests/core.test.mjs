@@ -57,6 +57,11 @@ test("eval: no tools allowlist means every tool, which scores 0 on minimalism", 
   assert.equal(r.scores[2], 0);
 });
 
+test("eval: a YAML list of tools scores the same as an inline list", () => {
+  const score = (tools) => evalContent(persona(`name: x\ndescription: d\n${tools}`)).scores;
+  assert.deepEqual(score("tools:\n  - Read\n  - Grep"), score("tools: Read, Grep"));
+});
+
 test("eval: every library persona passes", () => {
   for (const p of PERSONAS) {
     const r = evalContent(readFileSync(new URL(`../${p.file}`, import.meta.url), "utf8"));

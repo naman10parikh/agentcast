@@ -31,7 +31,7 @@ The CLI is [bin/agentcast.mjs](../bin/agentcast.mjs).
 [eval/eval.mjs](../eval/eval.mjs) scores a persona on a 10-point rubric, and 7 passes.
 [dispatch/dispatch.mjs](../dispatch/dispatch.mjs) picks a persona for a task by matching keywords.
 
-[lib/trial.mjs](../lib/trial.mjs) lists what a persona can do: its tools, its permission mode and any commands it carries in `hooks` or `mcpServers`.
+[lib/trial.mjs](../lib/trial.mjs) lists what a persona can do: its tools, its permission mode and the commands in `hooks` or `mcpServers` that sit on their own `command:` line. It misses commands written on one line and does not show MCP `args`.
 With `--sandbox=e2b`, it runs those commands inside an E2B sandbox, a short-lived virtual machine.
 [sandbox/persona-sandbox.md](../sandbox/persona-sandbox.md) shows how to try a persona in a scratch project first.
 [mcp/server.mjs](../mcp/server.mjs) offers four tools over MCP, the Model Context Protocol that agents use to call tools.
@@ -80,7 +80,7 @@ The sandbox is deleted afterwards.
 The run log stays in `observability/runs.jsonl` inside the package folder.
 
 **How does it improve itself?**
-[dsip.json](../dsip.json) names no level.
+[dsip.json](../dsip.json) is the self-improvement contract.
 It lists the steps review, extract, prioritize, validate and ship, and one outside source: Claude Code's sub-agent documentation.
 Every night [.github/workflows/improve.yml](../.github/workflows/improve.yml) runs the tests and the evals.
 Then [scripts/field-drift.mjs](../scripts/field-drift.mjs) compares `KNOWN_FIELDS` with the field table in that documentation.

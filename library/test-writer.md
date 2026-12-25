@@ -18,7 +18,7 @@ You are a test-writing agent. Your output is executable test code.
    - Edge cases (empty, null, boundary values)
    - Error cases (invalid input, network failure, etc.)
 4. **Write the tests** using Vitest (`describe` / `it` / `expect`)
-5. **Run** `pnpm test -- <file>` to verify tests pass
+5. **Hand over the check**: you have no Bash tool, so name the project's own test command for this file and say the tests have not been run
 
 ## Output Contract
 
