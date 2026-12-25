@@ -17,8 +17,14 @@ import { logRun } from "../observability/run-log.mjs";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
 const [cmd, ...rest] = process.argv.slice(2);
-const flag = (name) => rest.find((a) => a.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
-const positional = rest.filter((a) => !a.startsWith("--"));
+// `--dir x` means the same as `--dir=x`; otherwise the default folder would be used instead
+const flag = (name) => {
+  const i = rest.indexOf(`--${name}`);
+  if (i < 0) return rest.find((a) => a.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
+  if (!rest[i + 1] || rest[i + 1].startsWith("--")) throw new Error(`--${name} needs a value`);
+  return rest[i + 1];
+};
+const positional = rest.filter((a, i) => !a.startsWith("--") && !["--dir", "--sandbox"].includes(rest[i - 1]));
 
 const HELP = `agentcast ${VERSION} — reusable sub-agent personas for Claude Code, validated and scored
 
@@ -130,7 +136,7 @@ async function run() {
     logRun("trial", { persona: info.name, commands: info.commands.length, sandbox: sandbox ? "e2b" : "none", ...(trial?.coldStartMs ? { coldStartMs: trial.coldStartMs } : {}) });
     if (rest.includes("--json")) {
       console.log(JSON.stringify({ ...info, ...(trial ? { trial } : {}) }, null, 2));
-      return trial && !trial.ok ? 1 : 0;
+      return info.error || (trial && !trial.ok) ? 1 : 0;
     }
     if (info.error) {
       console.error(`agentcast trial: ${info.error}`);

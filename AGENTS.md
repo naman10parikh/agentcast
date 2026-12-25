@@ -74,6 +74,7 @@ dsip.json        the self-improvement contract
 
 ## What not to do
 
+- Do not delete a folder you did not make. Put scratch files in a new folder from `mktemp -d`, because other sessions share `$TMPDIR`.
 - Do not add `model` to library personas; they run on the session's model and upgrade with it.
 - Do not use `allowed-tools` in a sub-agent; Claude Code ignores it there and the persona gets every tool.
 - Do not nest personas (`agents/agents/`); keep one flat level.

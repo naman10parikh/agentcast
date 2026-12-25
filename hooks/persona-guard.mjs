@@ -6,7 +6,7 @@
 // Plain Node with no build step, so it works the same from a clone and from an installed plugin.
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { validateFile } from "../validator/validate.mjs";
+import { LIBRARY_DIR, validateFile } from "../validator/validate.mjs";
 import { logRun } from "../observability/run-log.mjs";
 
 let file = "";
@@ -16,7 +16,9 @@ try {
   process.exit(0); // not a tool event; nothing to check
 }
 const norm = file.replace(/\\/g, "/");
-const isPersona = /\/\.claude\/agents\/.+\.md$/.test(norm) || /\/library\/[^/]+\.md$/.test(norm);
+// The same two places the validator accepts as agentcast's library; another project's library/ folder is not ours
+const inLibrary = norm.startsWith(LIBRARY_DIR.replace(/\\/g, "/") + "/") || norm.includes("/agentcast/library/");
+const isPersona = /\/\.claude\/agents\/.+\.md$/.test(norm) || (inLibrary && /\/library\/[^/]+\.md$/.test(norm));
 if (!isPersona || !existsSync(file)) process.exit(0);
 
 const errors = validateFile(file);
