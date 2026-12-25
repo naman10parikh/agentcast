@@ -58,6 +58,13 @@ const ENUMS = {
 
 const MODEL_ALIASES = ["inherit", "sonnet", "opus", "haiku", "fable"];
 
+/** Drop a YAML comment (` # ...`) after a value or a list item; a `#` inside quotes or brackets stays. */
+function stripComment(text) {
+  const closed = text.match(/^(\s*(?:-\s+)?(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|\[[^\]]*\]))\s+#/);
+  if (closed) return closed[1];
+  return /^\s*(?:-\s+)?["'[]/.test(text) ? text : text.replace(/(^|\s)#.*$/, "");
+}
+
 /**
  * Parse YAML-ish frontmatter from a markdown file.
  * Handles the `---` delimited block at the top; top-level keys only.
@@ -77,7 +84,8 @@ export function parseFrontmatter(content) {
   for (let i = 0; i < fmLines.length; i++) {
     const match = fmLines[i].match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
     if (!match) continue;
-    const [, key, rawVal] = match;
+    const key = match[1];
+    const rawVal = stripComment(match[2]);
     // Block scalars (`>` folds lines, `|` keeps them): gather the indented lines that follow
     if (/^[>|][-+]?$/.test(rawVal.trim())) {
       const body = [];
@@ -85,21 +93,33 @@ export function parseFrontmatter(content) {
       result[key] = body.join(rawVal.trim().startsWith(">") ? " " : "\n");
       continue;
     }
-    // Block lists (`tools:` then `  - Read` lines)
-    if (rawVal.trim() === "" && i + 1 < fmLines.length && /^\s+-\s+\S/.test(fmLines[i + 1])) {
+    // Block lists (`tools:` then `- Read` lines, indented or not, with blank and comment lines allowed between them)
+    const nextItem = () => {
+      let at = i + 1;
+      while (at < fmLines.length && /^\s*(#.*)?$/.test(fmLines[at])) at++;
+      return /^\s*-\s+\S/.test(fmLines[at] ?? "") ? at : 0;
+    };
+    if (rawVal.trim() === "" && nextItem()) {
       const items = [];
-      while (i + 1 < fmLines.length && /^\s+-\s+\S/.test(fmLines[i + 1])) {
-        items.push(fmLines[++i].replace(/^\s+-\s+/, "").trim().replace(/^["']|["']$/g, ""));
+      while (nextItem()) {
+        i = nextItem() - 1;
+        items.push(stripComment(fmLines[++i]).replace(/^\s*-\s+/, "").trim().replace(/^["']|["']$/g, ""));
       }
       result[key] = items;
       continue;
     }
     // Handle inline array: ["a", "b"] or ['a', 'b']
-    const arrMatch = rawVal.trim().match(/^\[(.+)\]$/);
+    // The array may run over several lines, with comments; a line that starts a new key ends an unclosed one
+    let flow = rawVal.trim();
+    while (flow.startsWith("[") && !flow.includes("]") && i + 1 < fmLines.length && !/^[a-zA-Z0-9_-]+\s*:/.test(fmLines[i + 1])) {
+      flow = `${flow.replace(/\s#.*$/, "")} ${fmLines[++i].replace(/(^|\s)#.*$/, "").trim()}`.trim();
+    }
+    const arrMatch = flow.match(/^\[(.+)\]$/);
     if (arrMatch) {
       result[key] = arrMatch[1]
         .split(",")
-        .map((s) => s.trim().replace(/^["']|["']$/g, ""));
+        .map((s) => s.trim().replace(/^["']|["']$/g, ""))
+        .filter(Boolean);
     } else {
       // Nested maps and values on the lines below count as present; only presence matters there. A blank value stays ""
       const next = fmLines.slice(i + 1).find((l) => l.trim() && !/^\s*#/.test(l)) ?? "";
@@ -217,6 +237,13 @@ export function collectMarkdownFiles(dir) {
 export function main(args = process.argv.slice(2)) {
   // `--file=x` means the same as `--file x`; otherwise the default folder would be checked instead
   args = args.flatMap((a) => (/^--(dir|file)=/.test(a) ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a]));
+  // One target per run: an argument left over names something that would not be checked, so never report a pass for it
+  const expected = args[0] === "--library" ? 1 : ["--dir", "--file"].includes(args[0]) ? 2 : 0;
+  if (args.length > expected) {
+    console.error(`Unexpected argument: ${args[expected]}`);
+    console.error(`Usage: agentcast validate [--dir <path> | --file <path> | --library]`);
+    return 1;
+  }
   let filesToCheck = [];
 
   if (args.includes("--library")) {
