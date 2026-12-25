@@ -64,7 +64,7 @@ const MODEL_ALIASES = ["inherit", "sonnet", "opus", "haiku", "fable"];
  * Returns a plain object of key → value (strings / arrays).
  */
 export function parseFrontmatter(content) {
-  const lines = content.split("\n");
+  const lines = content.split(/\r?\n/);
   if (lines[0].trim() !== "---") {
     return { error: "No opening '---' frontmatter delimiter" };
   }
@@ -101,8 +101,9 @@ export function parseFrontmatter(content) {
         .split(",")
         .map((s) => s.trim().replace(/^["']|["']$/g, ""));
     } else {
-      // Folded values (`>` or `|`) and nested maps count as present; only presence matters there
-      result[key] = rawVal.trim().replace(/^["']|["']$/g, "") || "(block)";
+      // Nested maps and values on the lines below count as present; only presence matters there. A blank value stays ""
+      const next = fmLines.slice(i + 1).find((l) => l.trim() && !/^\s*#/.test(l)) ?? "";
+      result[key] = rawVal.trim().replace(/^["']|["']$/g, "") || (/^(\s|-\s)/.test(next) ? "(block)" : "");
     }
   }
   return result;
@@ -214,6 +215,8 @@ export function collectMarkdownFiles(dir) {
 // ─── CLI ──────────────────────────────────────────────────────────────────────
 /** Run the validator CLI with `args`; returns the exit code. */
 export function main(args = process.argv.slice(2)) {
+  // `--file=x` means the same as `--file x`; otherwise the default folder would be checked instead
+  args = args.flatMap((a) => (/^--(dir|file)=/.test(a) ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a]));
   let filesToCheck = [];
 
   if (args.includes("--library")) {

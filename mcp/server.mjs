@@ -49,8 +49,12 @@ const text = (t) => ({ content: [{ type: "text", text: t }] });
 
 function readPersona(args) {
   if (typeof args.content === "string") return { content: args.content, path: null };
-  if (typeof args.path === "string" && existsSync(args.path)) return { content: readFileSync(args.path, "utf8"), path: resolve(args.path) };
-  return null;
+  if (typeof args.path !== "string") return null;
+  try {
+    return { content: readFileSync(args.path, "utf8"), path: resolve(args.path) };
+  } catch {
+    return null; // missing, a folder, or not readable: the caller is told to pass a readable path
+  }
 }
 
 function callTool(name, args) {
