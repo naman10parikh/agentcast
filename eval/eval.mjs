@@ -47,10 +47,17 @@ export function parseFrontmatter(content) {
   if (closeIdx === -1) return null;
   const fmLines = lines.slice(1, closeIdx + 1);
   const result = {};
+  let last = "";
   for (const line of fmLines) {
+    const item = line.match(/^\s+-\s+(\S.*)$/);
+    if (item && last && (result[last] === "" || Array.isArray(result[last]))) {
+      result[last] = [...(result[last] || []), item[1].trim().replace(/^["']|["']$/g, "")];
+      continue;
+    }
     const match = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
     if (!match) continue;
     const [, key, rawVal] = match;
+    last = key;
     const arrMatch = rawVal.trim().match(/^\[(.+)\]$/);
     if (arrMatch) {
       result[key] = arrMatch[1]
