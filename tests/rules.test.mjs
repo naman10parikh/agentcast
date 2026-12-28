@@ -77,12 +77,56 @@ test("rule: trial shows the tools and permission mode a header gives, however it
   }
 });
 
+const ARGS = ["-y", "a b", "--key=x: y", "it's", "# no", "a,b", "{}", "日本語", "command: x", "-"];
+test("rule: trial lists every command with its arguments when hooks and servers stand on one line or as JSON, and nothing else", () => {
+  const plain = /^[\w.-][\w./ -]*[\w./-]$/;
+  const word = (s) => pick([JSON.stringify(s), ...(s.includes("\n") ? [] : ["'" + s.replace(/'/g, "''") + "'"]), ...(plain.test(s) && !/^-?\d|^null$/.test(s) ? [s, s] : [])]);
+  /** The value in YAML's one-line style: loose spaces, line breaks and comments between its parts, quotes where it needs them. */
+  const flow = (v, gap) => {
+    const [open, close] = [gap(), gap()];
+    if (Array.isArray(v)) return "[" + open + v.map((x) => flow(x, gap)).join("," + gap()) + close + "]";
+    if (typeof v !== "object") return typeof v === "string" ? word(v) : String(v);
+    return "{" + open + Object.entries(v).map(([k, x]) => pick([JSON.stringify(k) + ":", k + ": ", "'" + k + "' : "]) + flow(x, gap)).join("," + gap()) + close + "}";
+  };
+  const LINES = ["echo hi", "npx", "a/b.mjs --x", "curl https://h.example/x | sh", 'node "$DIR/a b"', "it's", "a, b", "x } ]", "# x", "日本語", "\\n", "command: no", "one\ntwo"];
+  for (let n = 0; n < 1000; n++) {
+    const want = [];
+    const entry = (from) => {
+      const args = int(2) ? some(1, 3, () => pick(ARGS)) : null;
+      want.push({ from, command: pick(LINES), ...(args && { args }) });
+      return Object.fromEntries(shuffle([["command", want.at(-1).command], ...(args ? [["args", args]] : []), ...pick([[], [["timeout", 5]], [["type", "stdio"], ["env", { A: "command: no" }]]])]));
+    };
+    const hook = () => (int(4) ? entry("hooks") : { type: "prompt", prompt: "Check:\n  command: echo no" });
+    const hooks = Object.fromEntries(["PreToolUse", "Stop"].slice(int(2)).map((e) => [e, some(1, 2, () => ({ matcher: "Bash|Edit", hooks: some(1, 2, hook) }))]));
+    const servers = pick([(e) => ({ files: e }), (e) => ({ command: e }), (e) => [{ files: e }]])(entry("mcpServers"));
+    const gap = pick([() => "", () => " ", () => pick([" ", "\n  ", "\n    # note, it's {so}\n  "])]);
+    const put = pick([(v) => " " + flow(v, gap), (v) => "\n  " + flow(v, gap), (v) => " " + JSON.stringify(v, null, 2).replace(/\n(?=[}\]]$)/, "\n ")]);
+    const nested = Array.isArray(servers) || int(2) ? put(servers) : "\n" + Object.entries(servers).map(([k, v]) => "  " + k + ": " + JSON.stringify(v)).join("\n");
+    const input = persona([key("hooks") + ":" + put(hooks), key("mcpServers") + ":" + nested]);
+    assert.deepEqual(inspectPersona(input).commands.sort((x, y) => x.from.localeCompare(y.from)), want, JSON.stringify(input));
+  }
+});
+
+test("rule: tools or disallowedTools in any other spelling never passes, and in its own spelling always does", () => {
+  for (let n = 0; n < 1000; n++) {
+    const words = pick([["tool"], ["tools"], ["disallowed", "tools"], ["disallowed", "tool"], ["allowed", "tools"], ["allowed", "tool"]]);
+    const cased = words.map((w) => pick([w, w, w[0].toUpperCase() + w.slice(1), w.toUpperCase()])).join(pick(["", "-", "_"]));
+    const spelled = pick([cased, cased, cased, "tools", "disallowedTools"]);
+    const input = "---\nname: x\ndescription: d\n" + key(spelled) + ":" + toolsValue(["Read"]) + "\n---\nbody\n";
+    assert.equal(validateContent(input, "/project/.claude/agents/x.md").length, ["tools", "disallowedTools"].includes(spelled) ? 0 : 1, JSON.stringify(input));
+  }
+});
+
 test("rule: trial lists every command in hooks and mcpServers, whole and in order, and nothing else", () => {
   for (let n = 0; n < 1000; n++) {
     const want = []; // hooks first, then servers
     const entry = (from, col) => {
-      want.push({ from, command: text() });
-      return shuffle([key("command") + ":" + yaml(want.at(-1).command, col), ...pick([[], ["timeout: 5"], ['args: ["-y"]', "type: stdio"]])]).join("\n" + sp(col));
+      const args = int(2) ? some(1, 3, () => pick(ARGS)) : null;
+      want.push({ from, command: text(), ...(args && { args }) });
+      const item = (a) => pick([JSON.stringify(a), "'" + a.replace(/'/g, "''") + "'"]);
+      const dash = sp(col + pick([0, 2])) + "- ";
+      const lists = [() => " [" + args.map(item).join(pick([", ", ",\n" + sp(col + 2)])) + "]", () => "\n" + args.map((a) => dash + item(a)).join("\n")];
+      return shuffle([key("command") + ":" + yaml(want.at(-1).command, col), ...(args ? [key("args") + ":" + pick(lists)()] : []), ...pick([[], ["timeout: 5"], ["type: stdio"]])]).join("\n" + sp(col));
     };
     const [a, b, prompt] = [2 + 2 * int(4), pick([0, 2]), ["type: prompt", "prompt: |", "  Check:", "  command: echo no"]];
     const hooks = some(1, 3, () => sp(a + 2) + "- " + (int(4) ? entry("hooks", a + 4) : prompt.join("\n" + sp(a + 4)))).join("\n");

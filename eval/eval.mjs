@@ -71,7 +71,8 @@ export function evalContent(content) {
 
   // ── Dimension 2: Model left to the session (0–2) ─────────────────────────
   const model = fm?.model ?? "";
-  const toolList = splitTools(fm?.tools ?? []);
+  const listed = splitTools(fm?.tools ?? []);
+  const toolList = listed.includes("*") ? [] : listed; // `*` stands for every tool, as no list does
 
   if (!model || model === "inherit") {
     scores.push(2);

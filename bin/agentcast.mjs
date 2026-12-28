@@ -10,7 +10,7 @@ import { fileURLToPath } from "url";
 import { LIBRARY_DIR, collectMarkdownFiles, parseFrontmatter, printable, validateFile, main as validateMain } from "../validator/validate.mjs";
 import { main as scoreMain } from "../eval/eval.mjs";
 import { main as dispatchMain } from "../dispatch/dispatch.mjs";
-import { inspectPersona, trialInE2B } from "../lib/trial.mjs";
+import { commandLine, inspectPersona, trialInE2B } from "../lib/trial.mjs";
 import { recall } from "../lib/recall.mjs";
 import { logRun } from "../observability/run-log.mjs";
 
@@ -89,7 +89,7 @@ async function run() {
   if (cmd === "add") {
     const id = positional[0];
     const src = id ? join(LIBRARY_DIR, `${id}.md`) : "";
-    if (!id || !existsSync(src)) {
+    if (!id || basename(id) !== id || !existsSync(src)) {
       console.error(`agentcast: no library persona '${id ?? ""}'. Run: agentcast list`);
       return 1;
     }
@@ -144,10 +144,10 @@ async function run() {
     }
     const print = (line) => console.log(printable(line)); // the persona's own text, or what its commands printed
     print(`${info.name}`);
-    print(`  tools: ${info.tools ? info.tools.join(", ") : "every tool"}`);
+    print(`  tools: ${info.tools ? info.tools.join(", ") || "an empty list" : "every tool"}`);
     print(`  permission mode: ${info.permissionMode} · model: ${info.model}`);
     console.log(`  commands it carries: ${info.commands.length}`);
-    for (const c of info.commands) print(`    [${c.from}] ${c.command}`);
+    for (const c of info.commands) print(`    [${c.from}] ${commandLine(c)}`);
     for (const n of info.notes) print(`  note: ${n}`);
     if (!sandbox) {
       if (info.commands.length) console.log("  run them in a microVM, not here: agentcast trial <file> --sandbox=e2b");
@@ -161,7 +161,7 @@ async function run() {
     else console.log(`  e2b: microVM up in ${trial.coldStartMs} ms`);
     for (const r of trial.results) {
       const out = (r.stderr || r.stdout || r.error || "").trim().split("\n")[0];
-      print(`    [${r.from}] exit=${r.exitCode ?? "none"} (${r.ms} ms) ${r.command}${out ? `\n      ${out}` : ""}`);
+      print(`    [${r.from}] exit=${r.exitCode ?? "none"} (${r.ms} ms) ${commandLine(r)}${out ? `\n      ${out}` : ""}`);
     }
     return 0;
   }

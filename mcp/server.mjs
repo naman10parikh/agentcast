@@ -120,7 +120,13 @@ function answer(line) {
 }
 
 function handle(line) {
-  const reply = answer(line);
+  let reply = answer(line);
+  // JSON.parse rounds a whole number above 2^53, and a client waits for the id it wrote: put that back
+  const id = reply?.match(/^\{"jsonrpc":"2\.0","id":(-?\d[\de+]*)/)?.[1];
+  if (id && !Number.isSafeInteger(Number(id))) {
+    const written = [...line.matchAll(/"id"\s*:\s*(-?\d+)\s*[,}]/g)].find((m) => Number(m[1]) === Number(id));
+    if (written) reply = reply.replace(`"id":${id}`, () => `"id":${written[1]}`);
+  }
   if (reply) process.stdout.write(reply + "\n");
 }
 

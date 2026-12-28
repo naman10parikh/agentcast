@@ -93,10 +93,9 @@ const joinLine = (text, next) => (/^"(?:[^"\\]|\\.)*\\$/s.test(text) ? text.slic
 /** A persona's text, safe to print: a control character, which could wipe or repaint a line on the screen, shows as its code. */
 export const printable = (text) => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
 
-/** The tools in a `tools` value: a comma inside parentheses belongs to the tool, as in `Agent(worker, researcher)`. */
+/** The tools in a `tools` value, which commas or spaces part; inside parentheses both belong to the tool, as in `Agent(worker, researcher)`. */
 export function splitTools(value) {
-  const parts = [value].flat().flatMap((text) => String(text).match(/(?:\([^()]*\)|[^,])+/g) ?? []);
-  return parts.map((t) => t.trim()).filter(Boolean);
+  return [value].flat().flatMap((text) => String(text).match(/(?:\([^()]*\)|[^,\s])+/g) ?? []);
 }
 
 /**
@@ -138,6 +137,13 @@ export function parseFrontmatter(content) {
       while (nextItem()) {
         i = nextItem();
         let item = stripComment(fmLines[i]).replace(/^\s*-\s+/, "").trim();
+        if (/^[>|][-+\d]*$/.test(item)) {
+          const [mark, body] = [item[0], []]; // a block of text as an item
+          const deeper = fmLines[i].search(/\S/);
+          while (i + 1 < fmLines.length && (!fmLines[i + 1].trim() || fmLines[i + 1].search(/\S/) > deeper)) body.push(fmLines[++i].trim());
+          items.push(body.join(mark === ">" ? " " : "\n").trim());
+          continue;
+        }
         while (/^\s+[^\s#-]/.test(fmLines[i + 1] ?? "")) item = stripComment(joinLine(item, fmLines[++i].trim())).trim(); // a long item runs on
         items.push(scalar(item));
       }
@@ -156,7 +162,7 @@ export function parseFrontmatter(content) {
     while (flow.startsWith("[") && !unquoted(flow).includes("]") && i + 1 < fmLines.length && !/^["']?[a-zA-Z0-9_-]+["']?\s*:/.test(fmLines[i + 1])) {
       flow = `${flow.replace(/\s#.*$/s, "")} ${fmLines[++i].replace(/(^|\s)#.*$/s, "").trim()}`.trim();
     }
-    const arrMatch = flow.match(/^\[(.+)\]$/s);
+    const arrMatch = flow.match(/^\[(.*)\]$/s);
     if (arrMatch) {
       // A comma inside quotes is part of its item
       result[key] = (arrMatch[1].match(/\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,]+)/gs) ?? [])
@@ -212,8 +218,14 @@ export function validateContent(content, filePath) {
   }
 
   // ── 3. Tools ────────────────────────────────────────────────────────────
-  for (const wrong of ["allowed-tools", "allowedTools", "allowed_tools"]) {
-    if (wrong in fm) {
+  // Claude Code reads `tools` and `disallowedTools` in exactly this spelling; with any other, the persona has tools its author thinks it lacks
+  for (const wrong of Object.keys(fm)) {
+    const word = wrong.replace(/[-_]/g, "").toLowerCase();
+    const meant = /^tools?$/.test(word) ? "tools" : /^disallowedtools?$/.test(word) ? "disallowedTools" : "";
+    if (meant && wrong !== meant) {
+      errors.push(`TOOLS: Claude Code ignores '${wrong}'${meant === "tools" && !("tools" in fm) ? ", so this persona gets every tool" : ""}. The key is '${meant}'.`);
+    }
+    if (/^allowedtools?$/.test(word)) {
       errors.push(
         "tools" in fm
           ? `TOOLS: Claude Code ignores '${wrong}' in a sub-agent; only 'tools' counts. Remove '${wrong}'.`

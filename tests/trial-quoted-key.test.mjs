@@ -19,5 +19,5 @@ test("trial: hooks and MCP servers pasted as JSON show their commands", () => {
   const json = (value) => JSON.stringify(value, null, 2);
   const check = { type: "command", command: 'node "$CLAUDE_PROJECT_DIR/check.mjs"', timeout: 5 };
   assert.deepEqual(commands(`hooks: ${json({ Stop: [{ hooks: [check] }] })}`), [{ from: "hooks", command: check.command }]);
-  assert.deepEqual(commands(`mcpServers: ${json({ files: { command: "npx", args: ["-y", "x"] } })}`), [{ from: "mcpServers", command: "npx" }]);
+  assert.deepEqual(commands(`mcpServers: ${json({ files: { command: "npx", args: ["-y", "x"] } })}`), [{ from: "mcpServers", command: "npx", args: ["-y", "x"] }]);
 });
