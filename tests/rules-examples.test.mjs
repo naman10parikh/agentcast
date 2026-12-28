@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +48,38 @@ test("trial: a command is listed as YAML reads it", () => {
   assert.deepEqual(commands(hooks(' "a\\r\\e\\U0001F680"')), ["a\r\x1b🚀"]);
 });
 
+test("trial: a prompt in quotes over several lines holds no commands, and the command after it is listed", () => {
+  for (const q of ['"', "'"]) {
+    const front = hooks(" echo hi").replace("type: command", `prompt: ${q}Check:\n            command: echo no\n            done${q}`);
+    assert.deepEqual(commands(front), ["echo hi"]);
+    assert.deepEqual(commands(front.replace(`prompt: ${q}`, `prompt:\n            ${q}`)), ["echo hi"]);
+    assert.deepEqual(commands(`x-note: a\n  ${q} b\n${hooks(" " + curl)}`), [curl], "a quote or a bracket that never closes hides nothing");
+    assert.deepEqual(commands(hooks(" " + curl).replace("type: command", `type: {${q}`)), [curl]);
+  }
+});
+
+test("trial: hooks on one line are listed, and a server's arguments stand beside its command", () => {
+  assert.deepEqual(commands(`hooks: {Stop: [{hooks: [{type: command, command: "${curl}"}]}]}`), [curl]);
+  const file = join(mkdtempSync(join(tmpdir(), "agentcast-args-")), "x.md");
+  writeFileSync(file, persona("mcpServers:\n  files:\n    command: node\n    args:\n    - -e\n    - it's code"));
+  const r = spawnSync("node", [join(root, "bin/agentcast.mjs"), "trial", file], { encoding: "utf8" });
+  assert.ok(r.stdout.includes("[mcpServers] node -e 'it'\\''s code'\n"), r.stdout);
+});
+
+test("trial: an empty tools list, a *, names parted by spaces and a block in a list are read", () => {
+  assert.deepEqual([trial("tools: []").tools, trial("tools: Read Bash(git log *) Edit").tools], [[], ["Read", "Bash(git log *)", "Edit"]]);
+  for (const all of ['tools: "*"', 'tools: ["*"]', "tools: Read, *"]) assert.deepEqual([trial(all).tools, /every tool/.test(trial(all).notes)], [null, true], all);
+  assert.equal(evalContent(persona('tools: "*"')).scores[2], 0, "every tool is not a short list");
+  assert.deepEqual(trial("tools:\n  - |\n    Read\n  - >-\n    Agent(a,\n    b)\n  - Bash").tools, ["Read", "Agent(a, b)", "Bash"]);
+});
+
+test("cli: add takes the id of a library persona, not a path", () => {
+  const dir = mkdtempSync(join(tmpdir(), "agentcast-add-"));
+  writeFileSync(join(dir, "README.md"), "mine");
+  const r = spawnSync("node", [join(root, "bin/agentcast.mjs"), "add", "../README", "--dir=" + join(dir, "agents"), "--force"], { encoding: "utf8" });
+  assert.deepEqual([r.status, readFileSync(join(dir, "README.md"), "utf8")], [1, "mine"]);
+});
+
 test("trial: a prompt, or the servers of another tool, are not listed as commands", () => {
   assert.deepEqual(commands("hooks:\n  Stop:\n    - hooks:\n        - type: prompt\n          prompt: |\n            command: $ARGUMENTS"), []);
   assert.deepEqual(commands(hooks(" echo hi") + "\nmcp-servers:\n  files:\n    command: npx"), ["echo hi"]);
@@ -76,6 +108,11 @@ test("mcp: a line that is no request gets -32600, each request its own answer, a
   ]);
   assert.deepEqual(answers.map((a) => [a.id, a.error?.code ?? "result"]), [[null, -32600], [null, -32600], [null, -32600], [1, -32601], [2, -32601], [3, -32601], [4, "result"], [5, -32602], [6, "result"]]);
   assert.equal(JSON.parse(answers[6].result.content[0].text).valid, true);
+});
+
+test("mcp: a number above 2^53 comes back as it was written", () => {
+  const r = spawnSync("node", [join(root, "mcp/server.mjs")], { input: '{"id":9007199254740993,"method":"ping"}\n{"params":{"id":1},"id":-12345678901234567890,"method":"nope"}\n', encoding: "utf8" });
+  assert.deepEqual(r.stdout.match(/"id":-?\d+/g), ['"id":9007199254740993', '"id":-12345678901234567890']);
 });
 
 test("mcp: an answer above 64 KB arrives whole when the input closes right after the request", () => {

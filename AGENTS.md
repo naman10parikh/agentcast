@@ -17,7 +17,7 @@ before you install it, running any commands it carries inside an E2B microVM.
 | ------- | ---- | --------------- |
 | CLI | `npx -y -p github:naman10parikh/agentcast agentcast list` | The library: id, job and tools |
 | CLI | `agentcast add <id> [--dir=.claude/agents] [--force]` | Copies a persona into the project and validates it |
-| CLI | `agentcast validate [--dir <path> \| --file <path> \| --library]` | Problems with the path, required keys, name, `allowed-tools` and fixed values such as `model`; it does not flag unknown or misspelled keys; exit 1 on errors |
+| CLI | `agentcast validate [--dir <path> \| --file <path> \| --library]` | Problems with the path, required keys, name, `tools` and `disallowedTools` in another spelling (`allowed-tools`, `Tools`), and fixed values such as `model`; it does not flag other unknown or misspelled keys; exit 1 on errors |
 | CLI | `agentcast score [--dir <path> \| --file <path> \| --library]` | The rubric score (0 to 10, pass at 7) with notes |
 | CLI | `agentcast dispatch [--json] "<task>"` | The best persona for a task and the command that installs it |
 | CLI | `agentcast trial <file\|id> [--sandbox=e2b]` | Tools, permission mode and the commands a persona carries; with E2B, what each command did |
@@ -79,9 +79,9 @@ dsip.json        the self-improvement contract
 - Do not use `allowed-tools` in a sub-agent; Claude Code ignores it there and the persona gets every tool.
 - Do not nest personas (`agents/agents/`); keep one flat level.
 - Do not run an outside persona's commands on this machine; trial them with `--sandbox=e2b`.
-- Do not take `commands it carries: 0` from `trial` as proof that a persona is safe. It misses hooks and MCP servers
-  written on one line, and it leaves out MCP `args`. `--sandbox=e2b` runs only the commands on that list, so it misses the same
-  ones. Read the front matter yourself.
+- Do not take `commands it carries: 0` from `trial` as proof that a persona is safe. It lists commands and their `args`, and leaves out
+  the rest: the address of an `http` hook or a remote MCP server, `env`, and what the prompt itself tells the model to do.
+  `--sandbox=e2b` runs only the commands on that list. Read the front matter yourself.
 - Do not print or commit keys; E2B reads `E2B_API_KEY` from the environment only.
 - Do not merge from the improvement loop; it opens issues, a person merges.
 
