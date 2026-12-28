@@ -23,6 +23,7 @@
 import { readFileSync, readdirSync, realpathSync, statSync } from "fs";
 import { resolve, basename, dirname } from "path";
 import { fileURLToPath } from "url";
+import { parseFrontmatter } from "../validator/validate.mjs";
 
 const RED = "\x1b[31m";
 const GREEN = "\x1b[32m";
@@ -40,36 +41,6 @@ const WRITE_TOOLS = ["Write", "Edit", "Bash", "MultiEdit"];
 // Family aliases follow the session's model within their family; a full ID is pinned and never upgrades
 const MODEL_ALIASES = ["sonnet", "opus", "haiku", "fable"];
 
-export function parseFrontmatter(content) {
-  const lines = content.split("\n");
-  if (lines[0].trim() !== "---") return null;
-  const closeIdx = lines.slice(1).findIndex((l) => l.trim() === "---");
-  if (closeIdx === -1) return null;
-  const fmLines = lines.slice(1, closeIdx + 1);
-  const result = {};
-  let last = "";
-  for (const line of fmLines) {
-    const item = line.match(/^\s+-\s+(\S.*)$/);
-    if (item && last && (result[last] === "" || Array.isArray(result[last]))) {
-      result[last] = [...(result[last] || []), item[1].trim().replace(/^["']|["']$/g, "")];
-      continue;
-    }
-    const match = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
-    if (!match) continue;
-    const [, key, rawVal] = match;
-    last = key;
-    const arrMatch = rawVal.trim().match(/^\[(.+)\]$/);
-    if (arrMatch) {
-      result[key] = arrMatch[1]
-        .split(",")
-        .map((s) => s.trim().replace(/^["']|["']$/g, ""));
-    } else {
-      result[key] = rawVal.trim().replace(/^["']|["']$/g, "");
-    }
-  }
-  return result;
-}
-
 export function evalFile(filePath) {
   return evalContent(readFileSync(resolve(filePath), "utf8"));
 }
@@ -81,7 +52,7 @@ export function evalContent(content) {
   const notes = [];
 
   // ── Dimension 1: Frontmatter completeness (0–2) ──────────────────────────
-  if (!fm) {
+  if (fm.error) {
     scores.push(0);
     notes.push("FM: no valid frontmatter");
   } else {
@@ -135,7 +106,7 @@ export function evalContent(content) {
     content.includes("## Output") ||
     content.includes("## Output Format") ||
     content.includes("Output Format") ||
-    content.includes("```\n##") ||
+    /```\r?\n##/.test(content) ||
     content.includes("Output contract");
   if (hasOutputFormat) {
     scores.push(2);

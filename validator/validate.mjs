@@ -82,7 +82,7 @@ export function parseFrontmatter(content) {
   const fmLines = lines.slice(1, closeIdx + 1);
   const result = {};
   for (let i = 0; i < fmLines.length; i++) {
-    const match = fmLines[i].match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
+    const match = fmLines[i].match(/^["']?([a-zA-Z0-9_-]+)["']?\s*:\s*(.*)$/);
     if (!match) continue;
     const key = match[1];
     const rawVal = stripComment(match[2]);
@@ -108,10 +108,16 @@ export function parseFrontmatter(content) {
       result[key] = items;
       continue;
     }
+    // A value can start on the line under its key and run on over the indented lines below; a nested map is not read
+    let flow = rawVal.trim();
+    const next = fmLines.slice(i + 1).find((l) => l.trim() && !/^\s*#/.test(l)) ?? "";
+    const nested = flow === "" && /^\s+["']?[\w-]+["']?\s*:(\s|$)/.test(next);
+    while (!nested && !flow.startsWith("[") && i + 1 < fmLines.length && /^(\s|#|$)/.test(fmLines[i + 1])) {
+      flow = stripComment(`${flow} ${fmLines[++i].trim()}`).trim();
+    }
     // Handle inline array: ["a", "b"] or ['a', 'b']
     // The array may run over several lines, with comments; a line that starts a new key ends an unclosed one
-    let flow = rawVal.trim();
-    while (flow.startsWith("[") && !flow.includes("]") && i + 1 < fmLines.length && !/^[a-zA-Z0-9_-]+\s*:/.test(fmLines[i + 1])) {
+    while (flow.startsWith("[") && !flow.includes("]") && i + 1 < fmLines.length && !/^["']?[a-zA-Z0-9_-]+["']?\s*:/.test(fmLines[i + 1])) {
       flow = `${flow.replace(/\s#.*$/, "")} ${fmLines[++i].replace(/(^|\s)#.*$/, "").trim()}`.trim();
     }
     const arrMatch = flow.match(/^\[(.+)\]$/);
@@ -121,9 +127,8 @@ export function parseFrontmatter(content) {
         .map((s) => s.trim().replace(/^["']|["']$/g, ""))
         .filter(Boolean);
     } else {
-      // Nested maps and values on the lines below count as present; only presence matters there. A blank value stays ""
-      const next = fmLines.slice(i + 1).find((l) => l.trim() && !/^\s*#/.test(l)) ?? "";
-      result[key] = rawVal.trim().replace(/^["']|["']$/g, "") || (/^(\s|-\s)/.test(next) ? "(block)" : "");
+      // Nested maps count as present; only presence matters there. A blank value stays ""
+      result[key] = flow.replace(/^["']|["']$/g, "") || (/^(\s|-\s)/.test(next) ? "(block)" : "");
     }
   }
   return result;

@@ -62,6 +62,13 @@ test("eval: a YAML list of tools scores the same as an inline list", () => {
   assert.deepEqual(score("tools:\n  - Read\n  - Grep"), score("tools: Read, Grep"));
 });
 
+test("eval: a header is read the way the validator reads it", () => {
+  const plain = evalContent(persona("name: x\ndescription: d\ntools: Read, Grep\nmodel: inherit"));
+  assert.deepEqual(evalContent(persona('"name": x\n"description": d\n"tools": Read, Grep\n"model": inherit')), plain);
+  assert.deepEqual(evalContent(persona("name: x\ndescription: d\ntools: Read,\n  Grep\nmodel: inherit")), plain);
+  assert.deepEqual(evalContent(persona("name: x\ndescription: d\ntools: Read, Grep\nmodel: inherit # the session's")), plain);
+});
+
 test("eval: every library persona passes", () => {
   for (const p of PERSONAS) {
     const r = evalContent(readFileSync(new URL(`../${p.file}`, import.meta.url), "utf8"));
