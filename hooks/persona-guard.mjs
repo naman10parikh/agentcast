@@ -6,7 +6,7 @@
 // Plain Node with no build step, so it works the same from a clone and from an installed plugin.
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { LIBRARY_DIR, validateFile } from "../validator/validate.mjs";
+import { LIBRARY_DIR, printable, validateFile } from "../validator/validate.mjs";
 import { logRun } from "../observability/run-log.mjs";
 
 let file = "";
@@ -25,7 +25,7 @@ const errors = validateFile(file);
 logRun("persona-guard", { file: basename(file), errors: errors.length });
 if (errors.length > 0) {
   process.stderr.write(
-    `agentcast: ${errors.length} problem(s) in ${file}:\n- ${errors.join("\n- ")}\n` +
+    `agentcast: ${errors.length} problem(s) in ${file}:\n- ${printable(errors.join("\n- "))}\n` +
       `Fix them, then check again: npx -y -p github:naman10parikh/agentcast agentcast validate --file ${file}\n`,
   );
   process.exit(2);

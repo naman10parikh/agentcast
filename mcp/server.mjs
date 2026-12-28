@@ -9,7 +9,6 @@
  */
 import { existsSync, readFileSync } from "fs";
 import { join, resolve } from "path";
-import { createInterface } from "readline";
 import { LIBRARY_DIR, validateContent } from "../validator/validate.mjs";
 import { evalContent } from "../eval/eval.mjs";
 import { dispatch } from "../dispatch/dispatch.mjs";
@@ -87,30 +86,52 @@ function callTool(name, args) {
 const respond = (id, result) => JSON.stringify({ jsonrpc: "2.0", id, result });
 const fail = (id, code, message) => JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } });
 
-const rl = createInterface({ input: process.stdin });
-rl.on("line", (line) => {
+/** The answer to one line of input; undefined when it needs none. */
+function answer(line) {
   if (!line.trim()) return;
   let req;
   try {
     req = JSON.parse(line);
   } catch {
-    process.stdout.write(fail(null, -32700, "Parse error") + "\n");
-    return;
+    return fail(null, -32700, "Parse error");
   }
-  if (req.id === undefined || req.id === null) return; // a notification: nothing to answer
+  // A request is an object that names its method; its id is text or a number (MCP allows no null)
+  if (typeof req?.method !== "string" || !["string", "number", "undefined"].includes(typeof req.id)) return fail(null, -32600, "Invalid Request");
+  if (req.id === undefined) return; // a notification: nothing to answer
   if (req.method === "initialize") {
-    process.stdout.write(respond(req.id, { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "agentcast", version: "0.1.0" } }) + "\n");
-  } else if (req.method === "tools/list") {
-    process.stdout.write(respond(req.id, { tools: TOOLS }) + "\n");
-  } else if (req.method === "tools/call") {
-    const name = req.params?.name;
-    const result = callTool(name, req.params?.arguments ?? {});
-    logRun(`mcp:${name}`, { ok: result !== null });
-    process.stdout.write((result ? respond(req.id, result) : fail(req.id, -32601, `Unknown tool: ${name}`)) + "\n");
-  } else if (req.method === "ping") {
-    process.stdout.write(respond(req.id, {}) + "\n");
-  } else {
-    process.stdout.write(fail(req.id, -32601, `Method not found: ${req.method}`) + "\n");
+    return respond(req.id, { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "agentcast", version: "0.1.0" } });
   }
+  if (req.method === "tools/list") return respond(req.id, { tools: TOOLS });
+  if (req.method === "tools/call") {
+    const name = typeof req.params?.name === "string" ? req.params.name : typeof req.params?.name;
+    let ok = false;
+    try {
+      const result = callTool(name, req.params?.arguments ?? {});
+      ok = result !== null;
+      return ok ? respond(req.id, result) : fail(req.id, -32601, `Unknown tool: ${name}`);
+    } catch (e) {
+      return fail(req.id, -32602, `Invalid params: ${e.message}`); // such as an object where a tool wants text
+    } finally {
+      logRun(`mcp:${name}`, { ok });
+    }
+  }
+  if (req.method === "ping") return respond(req.id, {});
+  return fail(req.id, -32601, `Method not found: ${req.method}`);
+}
+
+function handle(line) {
+  const reply = answer(line);
+  if (reply) process.stdout.write(reply + "\n");
+}
+
+// Split at the newline only: readline also ends a line at U+2028 and U+2029, which JSON text may hold as they are.
+// No process.exit at the end: it would cut off an answer the pipe has not taken yet
+let rest = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  const lines = chunk.split("\n");
+  lines[0] = rest + lines[0];
+  rest = lines.pop();
+  lines.forEach(handle);
 });
-rl.on("close", () => process.exit(0));
+process.stdin.on("end", () => handle(rest));

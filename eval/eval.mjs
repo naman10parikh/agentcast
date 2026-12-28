@@ -23,7 +23,7 @@
 import { readFileSync, readdirSync, realpathSync, statSync } from "fs";
 import { resolve, basename, dirname } from "path";
 import { fileURLToPath } from "url";
-import { parseFrontmatter } from "../validator/validate.mjs";
+import { parseFrontmatter, printable, splitTools } from "../validator/validate.mjs";
 
 const RED = "\x1b[31m";
 const GREEN = "\x1b[32m";
@@ -71,8 +71,7 @@ export function evalContent(content) {
 
   // ── Dimension 2: Model left to the session (0–2) ─────────────────────────
   const model = fm?.model ?? "";
-  const tools = fm?.tools ?? [];
-  const toolList = (Array.isArray(tools) ? tools : String(tools).split(",")).map((t) => t.trim()).filter(Boolean);
+  const toolList = splitTools(fm?.tools ?? []);
 
   if (!model || model === "inherit") {
     scores.push(2);
@@ -184,7 +183,7 @@ export function main(args = process.argv.slice(2)) {
     );
     for (const note of result.notes) {
       const noteColour = note.includes("✓") ? "" : YELLOW;
-      console.log(`      ${noteColour}${note}${RESET}`);
+      console.log(`      ${noteColour}${printable(note)}${RESET}`);
     }
     console.log();
     if (result.pass) passed++;

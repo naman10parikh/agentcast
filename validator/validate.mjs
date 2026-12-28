@@ -58,11 +58,45 @@ const ENUMS = {
 
 const MODEL_ALIASES = ["inherit", "sonnet", "opus", "haiku", "fable"];
 
+/** The text with what stands in quotes blanked out, to find a bracket outside them. */
+const unquoted = (text) => text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'/gs, (q) => "_".repeat(q.length));
+
 /** Drop a YAML comment (` # ...`) after a value or a list item; a `#` inside quotes or brackets stays. */
 function stripComment(text) {
-  const closed = text.match(/^(\s*(?:-\s+)?(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|\[[^\]]*\]))\s+#/);
+  if (/^\s*(?:-\s+)?\[/.test(text)) {
+    const end = unquoted(text).search(/\]\s+#/);
+    return end < 0 ? text : text.slice(0, end + 1);
+  }
+  const closed = text.match(/^(\s*(?:-\s+)?(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'))\s+#/);
   if (closed) return closed[1];
-  return /^\s*(?:-\s+)?["'[]/.test(text) ? text : text.replace(/(^|\s)#.*$/, "");
+  return /^\s*(?:-\s+)?["']/.test(text) ? text : text.replace(/(^|[ \t])#.*$/s, "");
+}
+
+/** YAML's escapes in double quotes, beside \x, \u, \U and those that stand for the character itself, such as \". */
+const ESCAPES = { 0: "\0", a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", e: "\x1b", N: "\x85", _: "\xa0", L: "\u{2028}", P: "\u{2029}" };
+
+/** A one-line YAML value as the text it stands for: a comment and only quotes around the whole value come off, with their escapes (and, in JSON, the comma after them). */
+export function scalar(v) {
+  const double = v.match(/^"((?:[^"\\]|\\.)*)",?\s*(?:#.*)?$/s);
+  if (double) {
+    return double[1].replace(/\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U(000[0-9a-fA-F]{5}|0010[0-9a-fA-F]{4})|(.))/gs, (_, x, u, U, c) =>
+      c ? (ESCAPES[c] ?? c) : String.fromCodePoint(parseInt(x ?? u ?? U, 16)),
+    );
+  }
+  const single = v.match(/^'((?:[^']|'')*)'\s*(?:#.*)?$/s);
+  return single ? single[1].replace(/''/g, "'") : v.replace(/[ \t\n]#.*$/s, "").trimEnd();
+}
+
+/** A value and the line below it as one line; in double quotes, a \ at the end of a line joins them with no space between. */
+const joinLine = (text, next) => (/^"(?:[^"\\]|\\.)*\\$/s.test(text) ? text.slice(0, -1) + next : `${text} ${next}`);
+
+/** A persona's text, safe to print: a control character, which could wipe or repaint a line on the screen, shows as its code. */
+export const printable = (text) => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+
+/** The tools in a `tools` value: a comma inside parentheses belongs to the tool, as in `Agent(worker, researcher)`. */
+export function splitTools(value) {
+  const parts = [value].flat().flatMap((text) => String(text).match(/(?:\([^()]*\)|[^,])+/g) ?? []);
+  return parts.map((t) => t.trim()).filter(Boolean);
 }
 
 /**
@@ -71,7 +105,7 @@ function stripComment(text) {
  * Returns a plain object of key → value (strings / arrays).
  */
 export function parseFrontmatter(content) {
-  const lines = content.split(/\r?\n/);
+  const lines = content.split(/\r\n?|\n/); // YAML's line ends; U+2028 and U+2029 are text to YAML, so `.` needs the s flag below
   if (lines[0].trim() !== "---") {
     return { error: "No opening '---' frontmatter delimiter" };
   }
@@ -82,15 +116,15 @@ export function parseFrontmatter(content) {
   const fmLines = lines.slice(1, closeIdx + 1);
   const result = {};
   for (let i = 0; i < fmLines.length; i++) {
-    const match = fmLines[i].match(/^["']?([a-zA-Z0-9_-]+)["']?\s*:\s*(.*)$/);
-    if (!match) continue;
+    const match = fmLines[i].match(/^["']?([a-zA-Z0-9_-]+)["']?\s*:\s*(.*)$/s);
+    if (!match || match[1] === "error") continue; // Claude Code ignores a key named error; here it means an unreadable header
     const key = match[1];
     const rawVal = stripComment(match[2]);
-    // Block scalars (`>` folds lines, `|` keeps them): gather the indented lines that follow
-    if (/^[>|][-+]?$/.test(rawVal.trim())) {
+    // Block scalars (`>` folds lines, `|` keeps them): gather the indented and blank lines that follow
+    if (/^[>|][-+\d]*$/.test(rawVal.trim())) {
       const body = [];
-      while (i + 1 < fmLines.length && /^\s+\S/.test(fmLines[i + 1])) body.push(fmLines[++i].trim());
-      result[key] = body.join(rawVal.trim().startsWith(">") ? " " : "\n");
+      while (i + 1 < fmLines.length && /^(\s|$)/.test(fmLines[i + 1])) body.push(fmLines[++i].trim());
+      result[key] = body.join(rawVal.trim().startsWith(">") ? " " : "\n").trim();
       continue;
     }
     // Block lists (`tools:` then `- Read` lines, indented or not, with blank and comment lines allowed between them)
@@ -102,8 +136,10 @@ export function parseFrontmatter(content) {
     if (rawVal.trim() === "" && nextItem()) {
       const items = [];
       while (nextItem()) {
-        i = nextItem() - 1;
-        items.push(stripComment(fmLines[++i]).replace(/^\s*-\s+/, "").trim().replace(/^["']|["']$/g, ""));
+        i = nextItem();
+        let item = stripComment(fmLines[i]).replace(/^\s*-\s+/, "").trim();
+        while (/^\s+[^\s#-]/.test(fmLines[i + 1] ?? "")) item = stripComment(joinLine(item, fmLines[++i].trim())).trim(); // a long item runs on
+        items.push(scalar(item));
       }
       result[key] = items;
       continue;
@@ -113,22 +149,22 @@ export function parseFrontmatter(content) {
     const next = fmLines.slice(i + 1).find((l) => l.trim() && !/^\s*#/.test(l)) ?? "";
     const nested = flow === "" && /^\s+["']?[\w-]+["']?\s*:(\s|$)/.test(next);
     while (!nested && !flow.startsWith("[") && i + 1 < fmLines.length && /^(\s|#|$)/.test(fmLines[i + 1])) {
-      flow = stripComment(`${flow} ${fmLines[++i].trim()}`).trim();
+      flow = stripComment(joinLine(flow, fmLines[++i].trim())).trim();
     }
     // Handle inline array: ["a", "b"] or ['a', 'b']
     // The array may run over several lines, with comments; a line that starts a new key ends an unclosed one
-    while (flow.startsWith("[") && !flow.includes("]") && i + 1 < fmLines.length && !/^["']?[a-zA-Z0-9_-]+["']?\s*:/.test(fmLines[i + 1])) {
-      flow = `${flow.replace(/\s#.*$/, "")} ${fmLines[++i].replace(/(^|\s)#.*$/, "").trim()}`.trim();
+    while (flow.startsWith("[") && !unquoted(flow).includes("]") && i + 1 < fmLines.length && !/^["']?[a-zA-Z0-9_-]+["']?\s*:/.test(fmLines[i + 1])) {
+      flow = `${flow.replace(/\s#.*$/s, "")} ${fmLines[++i].replace(/(^|\s)#.*$/s, "").trim()}`.trim();
     }
-    const arrMatch = flow.match(/^\[(.+)\]$/);
+    const arrMatch = flow.match(/^\[(.+)\]$/s);
     if (arrMatch) {
-      result[key] = arrMatch[1]
-        .split(",")
-        .map((s) => s.trim().replace(/^["']|["']$/g, ""))
+      // A comma inside quotes is part of its item
+      result[key] = (arrMatch[1].match(/\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,]+)/gs) ?? [])
+        .map((s) => scalar(s.trim()))
         .filter(Boolean);
     } else {
       // Nested maps count as present; only presence matters there. A blank value stays ""
-      result[key] = flow.replace(/^["']|["']$/g, "") || (/^(\s|-\s)/.test(next) ? "(block)" : "");
+      result[key] = scalar(flow) || (/^(\s|-\s)/.test(next) ? "(block)" : "");
     }
   }
   return result;
@@ -291,7 +327,7 @@ export function main(args = process.argv.slice(2)) {
     } else {
       console.log(`  ${RED}✗${RESET} ${label}`);
       for (const err of errors) {
-        console.log(`      ${RED}→ ${err}${RESET}`);
+        console.log(`      ${RED}→ ${printable(err)}${RESET}`);
       }
       totalErrors += errors.length;
     }
