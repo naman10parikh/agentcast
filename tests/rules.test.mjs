@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { validateContent } from "../validator/validate.mjs";
+import { KNOWN_FIELDS, validateContent } from "../validator/validate.mjs";
 import { inspectPersona } from "../lib/trial.mjs";
 
 let seed = 20261228;
@@ -48,7 +48,7 @@ function yaml(t, col) {
 const key = (k) => pick([k, k, JSON.stringify(k), "'" + k + "'"]);
 /** A persona: these header lines in any order, beside keys Claude Code does not know, with any of YAML's line ends. */
 function persona(parts) {
-  const other = some(0, 2, () => pick(["error", "x-meta", "mcp-servers", "__proto__", "Custom2"]) + ":" + pick([yaml("a" + text(), 0), "\n  command: echo no", "\n- command: echo no"]));
+  const other = some(0, 2, () => key(pick(["error", "x-meta", "mcp-servers", "__proto__", "Custom2"])) + ":" + pick([yaml("a" + text(), 0), "\n  command: echo no", "\n- command: echo no"]));
   const lines = shuffle(["name: x", "description:" + yaml("d" + text(), 0), ...parts, ...other]).join(pick(["\n", "\n\n", "\n# tools: Bash\n"]));
   const ends = pick([["\n"], ["\r\n"], ["\r\n", "\r"]]);
   return ("---\n" + lines + "\n--- \nbody\n  command: echo no\n").replace(/\n/g, () => pick(ends));
@@ -71,7 +71,8 @@ test("rule: trial shows the tools and permission mode a header gives, however it
     const [tools, mode, wrong] = [int(5) ? some(1, 6, () => pick(TOOLS)) : null, pick(["plan", "bypassPermissions", "bypassPermissions", null]), !int(4)];
     const front = [tools && key("tools") + ":" + toolsValue(tools), mode && key("permissionMode") + ":" + yaml(mode, 0), wrong && key("allowed-tools") + ":" + toolsValue(["Read"])];
     const input = persona(front.filter(Boolean));
-    const [shown, errors] = [inspectPersona(input), validateContent(input, "/project/.claude/agents/x.md")];
+    const [shown, all] = [inspectPersona(input), validateContent(input, "/project/.claude/agents/x.md")];
+    const errors = all.filter((e) => !e.includes("ignores 'mcp-servers'")); // the key is mcpServers, so that one never passes
     const got = [shown.tools, shown.permissionMode, /asks for nothing/.test(shown.notes), /every tool/.test(shown.notes), errors.length, /ignores 'allowed-tools'/.test(errors)];
     assert.deepEqual(got, [tools, mode ?? "inherits the session's", mode === "bypassPermissions", !tools, wrong ? 1 : 0, wrong], JSON.stringify(input));
   }
@@ -107,13 +108,42 @@ test("rule: trial lists every command with its arguments when hooks and servers 
   }
 });
 
+/** The word with one slip: a letter lost, doubled, swapped with the next or taken from another alphabet. */
+function slip(word) {
+  const i = int(word.length - 1);
+  const [before, letter, after] = [word.slice(0, i), word[i], word.slice(i + 1)];
+  return before + pick([after, letter + letter + after, after[0] + letter + after.slice(1), "о" + after]);
+}
+/** The words as one, with dashes, spaces or capitals between them. */
+const joined = (words) => words.map((w) => pick([w, w, w[0].toUpperCase() + w.slice(1), w.toUpperCase()])).join(pick(["", "-", "_", " "]));
+
 test("rule: tools or disallowedTools in any other spelling never passes, and in its own spelling always does", () => {
   for (let n = 0; n < 1000; n++) {
-    const words = pick([["tool"], ["tools"], ["disallowed", "tools"], ["disallowed", "tool"], ["allowed", "tools"], ["allowed", "tool"]]);
-    const cased = words.map((w) => pick([w, w, w[0].toUpperCase() + w.slice(1), w.toUpperCase()])).join(pick(["", "-", "_"]));
-    const spelled = pick([cased, cased, cased, "tools", "disallowedTools"]);
+    const words = pick([["tool"], ["tools"], ["disallowed", "tools"], ["disallowed", "tool"], ["allowed", "tools"], ["allowed", "tool"], ["disallow", "tools"], ["denied", "tools"], ["no", "tools"], ["tools", "allowed"], ["tool", "set"]]);
+    const spelled = pick([joined(words), joined(words), slip("tools"), slip("disallowedTools"), "tools", "disallowedTools"]);
     const input = "---\nname: x\ndescription: d\n" + key(spelled) + ":" + toolsValue(["Read"]) + "\n---\nbody\n";
     assert.equal(validateContent(input, "/project/.claude/agents/x.md").length, ["tools", "disallowedTools"].includes(spelled) ? 0 : 1, JSON.stringify(input));
+  }
+});
+
+test("rule: a key Claude Code would read if it were spelled right never passes, and a key of another kind does", () => {
+  const OTHER = ["mode", "version", "tags", "toolchain", "x-meta", "Use when", "作者"];
+  for (let n = 0; n < 1000; n++) {
+    const right = pick(KNOWN_FIELDS.filter((f) => !["name", "description"].includes(f)));
+    const spelled = pick([slip(right), slip(right), joined(right.split(/(?=[A-Z])/).map((w) => w.toLowerCase())), ...OTHER]);
+    if (spelled === right) continue;
+    const input = "---\nname: x\ndescription: d\n" + key(spelled) + ": x\n---\nbody\n";
+    assert.equal(validateContent(input, "/project/.claude/agents/x.md").length, OTHER.includes(spelled) ? 0 : 1, JSON.stringify(input));
+  }
+});
+
+test("rule: a tool in any other spelling never passes, in tools or in disallowedTools, and as Claude Code writes it always does", () => {
+  for (let n = 0; n < 1000; n++) {
+    const [right, wrong] = [pick(TOOLS), pick([["bash"], ["write"], ["web", "fetch"], ["notebook", "edit"], ["mcp", "github"], ["edit|write"]])];
+    const name = pick([right, slip(pick(["Bash", "Write", "Edit", "WebFetch"])), joined(wrong).replaceAll(" ", "-")]);
+    const good = name === right || /^(?:Bash|Write|Edit|WebFetch|NotebookEdit)$/.test(name);
+    const input = "---\nname: x\ndescription: d\n" + pick(["tools", "disallowedTools"]) + ":" + toolsValue(shuffle([name, "Read"])) + "\n---\nbody\n";
+    assert.equal(validateContent(input, "/project/.claude/agents/x.md").length, good ? 0 : 1, JSON.stringify(input));
   }
 });
 

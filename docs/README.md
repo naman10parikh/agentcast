@@ -49,7 +49,7 @@ The main flow is `agentcast dispatch "<task>"`, then `agentcast add <id>`.
 3. `add <id>` copies `library/<id>.md` into `.claude/agents/` in your project, or into `--dir`. It refuses to replace an existing file unless you pass `--force`.
 4. It validates the copy with `validateFile` in [validator/validate.mjs](../validator/validate.mjs). The file must sit in `.claude/agents/`, with no nested `agents/agents/` folder.
 5. The front matter needs `name` and `description`. The name must not contain a colon or start with a dash, and it holds at most 256 characters.
-6. The tool list must use the `tools` key. Claude Code ignores `allowed-tools` in a sub-agent, so such a persona would silently get every tool.
+6. The tool list must use the `tools` key. Claude Code ignores `allowed-tools` in a sub-agent, so such a persona would silently get every tool. The same goes for any other spelling of a key, and a tool counts only by its exact name, such as `Bash`.
 7. Values for `model`, `permissionMode`, `memory`, `effort`, `isolation`, `color` and `background` must be ones Claude Code accepts.
 8. It logs the run, prints any problems and exits with code 0 when the persona is valid.
 

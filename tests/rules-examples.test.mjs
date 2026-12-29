@@ -31,9 +31,26 @@ test("trial: a tool after a long list item, a blank line or a bracket is not los
 });
 
 test("trial: no character, escape or other key hides bypassPermissions", () => {
-  for (const front of ["permissionMode: bypassPermissions # why\u{2028}", "tools: Read\rpermissionMode: bypassPermissions", "permissionMode: >2-\n  bypassPermissions", '"permissionMode": "bypass\\x50ermissions"', 'permissionMode: "bypass\\\n  Permissions"', "error: none\npermissionMode: bypassPermissions"]) {
+  for (const front of ["permissionMode: bypassPermissions # why\u{2028}", "tools: Read\rpermissionMode: bypassPermissions", "permissionMode: >2-\n  bypassPermissions", '"permissionMode": "bypass\\x50ermissions"', 'permissionMode: "bypass\\\n  Permissions"', "error: none\npermissionMode: bypassPermissions", '"error": none\npermissionMode: bypassPermissions', '"permission\\x4dode": bypassPermissions']) {
     assert.match(trial(front).notes.join(), /asks for nothing/, JSON.stringify(front));
   }
+});
+
+const errors = (front) => validateContent(persona(front), "/project/.claude/agents/x.md");
+
+test("validator: a key that is meant to limit the tools, and that Claude Code ignores, is an error", () => {
+  for (const front of ["disallowed tools: Bash, Write", "disallowTools: Bash", "disalowedTools: Bash", "denied-tools: Bash", "tols: Read", "toolset: Read", "tools-allowed: Read", "t\u{43e}ols: Read", "tools\u{a0}: Read", "readonly: true", "permission:\n  edit: deny"]) {
+    assert.match(errors(front).join(), /^TOOLS: Claude Code ignores '.*, so this persona gets every tool/, front);
+  }
+  assert.match(errors("permission-mode: plan").join(), /ignores 'permission-mode'. The key is 'permissionMode'/);
+  assert.match(errors("hook:\n  PreToolUse: x").join(), /The key is 'hooks'/);
+  for (const front of ["mode: subagent", "toolchain: node", "作者: 李", "tools: Read\nreadonly: true"]) assert.deepEqual(errors(front), [], front);
+});
+
+test("validator: the name of a tool counts only as Claude Code writes it", () => {
+  assert.match(errors("disallowedTools: bash, write").join(), /'bash' in 'disallowedTools' .*takes nothing away. The name is 'Bash'.*'write' .*'Write'/);
+  for (const front of ["disallowedTools: Bsh", "disallowedTools: Write|Edit", "disallowedTools: mcp_github", "tools: read, Grep", "tools:\n  write: false"]) assert.equal(errors(front).length, 1, front);
+  for (const front of ["disallowedTools: Bash(rm *), mcp__github, mcp__*", "tools: Task(explorer), SomeNewTool", 'tools: "*"']) assert.deepEqual(errors(front), [], front);
 });
 
 test("validator: a U+2028 in the description does not hide it", () => {

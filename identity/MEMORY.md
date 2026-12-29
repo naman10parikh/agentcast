@@ -14,7 +14,8 @@
   scanned; the `name` field, not the file name, is the identity.
 - Required: `name` (no `:`, no leading `-`, at most 256 characters) and `description` (when to delegate).
 - Tools: `tools` is the allowlist, `disallowedTools` the denylist. No `tools` line means every tool.
-  `allowed-tools` belongs to skills; in a sub-agent it is ignored.
+  `allowed-tools` belongs to skills; in a sub-agent it is ignored. So is a key or a tool in any other spelling,
+  without a word: names are matched exactly, with their capitals.
 - Model: optional. Left out, the persona runs on the session's model. Values: `inherit`, `sonnet`, `opus`,
   `haiku`, `fable` or a full model ID.
 - 19 documented fields in all (`KNOWN_FIELDS` in `validator/validate.mjs`); `permissionMode`, `hooks`,
