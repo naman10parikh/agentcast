@@ -2,6 +2,13 @@
 
 Corrections that became rules. Newest first. Each line: what went wrong, the rule now, and where it is enforced.
 
+## 2026-12-28
+
+- **A list of wrong spellings is never complete.** The validator knew `allowed-tools`, `Tools` and `disallowed-tools`;
+  `disallowed tools`, `disalowedTools` and `disallowedTools: bash` passed, and the persona kept Bash. Claude Code
+  matches a key and a tool name exactly and ignores the rest without a word. Rule: compare with the right names
+  (`KNOWN_FIELDS`, `KNOWN_TOOLS`) and fail what is close to one (`meant` in `validator/validate.mjs`).
+
 ## 2026-10-19
 
 - **`allowed-tools` is ignored in a sub-agent.** Every June persona used `allowed-tools`, the skills key, so each

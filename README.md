@@ -146,7 +146,8 @@ Checked against Claude Code's sub-agent documentation (19 frontmatter fields, re
 1. **PATH**: project personas live under `.claude/agents/`, one flat level (no `agents/agents/`)
 2. **FRONTMATTER**: `name` and `description` are required; a name has no `:`, no leading `-`, at most 256 characters
 3. **TOOLS**: the allowlist key is `tools`. Claude Code ignores `allowed-tools` in a sub-agent (it is the skills
-   key), so a persona using it silently gets every tool
+   key), so a persona using it silently gets every tool. The same check fails a key that is a capital, a dash or a
+   letter away from one Claude Code reads, and a tool name that is not exact, such as `bash` for `Bash`
 4. **VALUES**: `model` is optional (`inherit`, `sonnet`, `opus`, `haiku`, `fable` or a full ID), and
    `permissionMode`, `memory`, `effort`, `isolation`, `color` and `background` hold values Claude Code accepts
 

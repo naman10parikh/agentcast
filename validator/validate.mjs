@@ -9,7 +9,8 @@
  *   2. FRONTMATTER — `name` and `description` are required; `name` has no `:`, does not start with `-`,
  *                    and is at most 256 characters
  *   3. TOOLS       — the allowlist key is `tools`. Claude Code ignores `allowed-tools` in a sub-agent
- *                    (that key belongs to skills), so such a persona silently gets every tool
+ *                    (that key belongs to skills), so such a persona silently gets every tool. It ignores
+ *                    any other spelling of a key too, and a tool counts only by its exact name (`Bash`)
  *   4. VALUES      — `model`, `permissionMode`, `memory`, `effort`, `isolation`, `color` and `background`
  *                    hold values Claude Code accepts. `model` is optional: leave it out and the persona
  *                    runs on the session's model
@@ -57,6 +58,42 @@ const ENUMS = {
 };
 
 const MODEL_ALIASES = ["inherit", "sonnet", "opus", "haiku", "fable"];
+
+/**
+ * The built-in tools (code.claude.com/docs/en/tools-reference, read 2026-12-28) and `Task`, the old name of `Agent`.
+ * They serve to find a name in another spelling: a tool that is missing here passes.
+ */
+const KNOWN_TOOLS = [
+  "Agent", "Artifact", "AskUserQuestion", "Bash", "CodeHost", "CronCreate", "CronDelete", "CronList", "Edit", "EndConversation",
+  "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListConnectors",
+  "ListMcpResourcesTool", "ListPlugins", "ListSkills", "LSP", "McpEvents", "Monitor", "NotebookEdit", "PowerShell",
+  "propose_skills", "PushNotification", "Read", "ReadMcpResourceTool", "ReadNotifications", "RemoteTrigger", "REPL",
+  "ReportFindings", "ScheduleWakeup", "SearchMcpRegistry", "SearchPlugins", "SearchSkills", "SendFeedback", "SendMessage",
+  "SendUserFile", "ShareOnboardingGuide", "Skill", "SubagentHandback", "SuggestConnectors", "SuggestPluginInstall",
+  "SuggestSkills", "Task", "TaskCreate", "TaskGet", "TaskList", "TaskOutput", "TaskStop", "TaskUpdate", "TodoWrite", "ToolSearch",
+  "WaitForMcpServers", "WebFetch", "WebSearch", "Workflow", "Write",
+];
+
+/** Keys of other tools that would limit a persona, such as Cursor's `readonly` and OpenCode's `permission`. */
+const LIMITS = /^(?:readonly|permissions?|(?:dis)?allow(?:ed|list)?|den(?:y|ied|ylist)|block(?:ed|list)?)$/;
+
+/** A word in small letters, without the dashes, spaces and unseen characters in it. */
+const plain = (word) => word.normalize("NFKC").replace(/[-_.\s\p{Cf}\p{DI}]/gu, "").toLowerCase();
+
+/** Whether two words are the same but for one letter that is wrong, missing, added or swapped with the next. A letter of another alphabet can look like any. */
+function alike(a, b, slips = 1) {
+  if (!a || !b) return a.length + b.length <= slips;
+  if ((a[0] === b[0] || a[0] > "~") && alike(a.slice(1), b.slice(1), slips)) return true;
+  if (!slips) return false;
+  const swapped = a[0] === b[1] && a[1] === b[0] && alike(a.slice(2), b.slice(2), 0);
+  return swapped || alike(a.slice(1), b.slice(1), 0) || alike(a.slice(1), b, 0) || alike(a, b.slice(1), 0);
+}
+
+/** A word for a message: a letter that only looks like the right one shows as its code. */
+const shown = (word) => word.replace(/[^ -~]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
+
+/** The name in the list that this word is another spelling of, if there is one. */
+const meant = (word, list) => list.find((name) => plain(name) === plain(word)) ?? list.find((name) => name.length > 3 && alike(plain(word), plain(name)));
 
 /** The text with what stands in quotes blanked out, to find a bracket outside them. */
 const unquoted = (text) => text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'/gs, (q) => "_".repeat(q.length));
@@ -115,9 +152,9 @@ export function parseFrontmatter(content) {
   const fmLines = lines.slice(1, closeIdx + 1);
   const result = {};
   for (let i = 0; i < fmLines.length; i++) {
-    const match = fmLines[i].match(/^["']?([a-zA-Z0-9_-]+)["']?\s*:\s*(.*)$/s);
-    if (!match || match[1] === "error") continue; // Claude Code ignores a key named error; here it means an unreadable header
-    const key = match[1];
+    const match = fmLines[i].match(/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|(?!-\s)[^ \t"'#:](?:[^:]*[^: \t])?)[ \t]*:\s*(.*)$/s);
+    const key = /^["']/.test(match?.[1]) ? scalar(match[1]) : match?.[1];
+    if (!match || key === "error") continue; // Claude Code ignores a key named error; here it means an unreadable header
     const rawVal = stripComment(match[2]);
     // Block scalars (`>` folds lines, `|` keeps them): gather the indented and blank lines that follow
     if (/^[>|][-+\d]*$/.test(rawVal.trim())) {
@@ -217,21 +254,33 @@ export function validateContent(content, filePath) {
     }
   }
 
-  // ── 3. Tools ────────────────────────────────────────────────────────────
-  // Claude Code reads `tools` and `disallowedTools` in exactly this spelling; with any other, the persona has tools its author thinks it lacks
-  for (const wrong of Object.keys(fm)) {
-    const word = wrong.replace(/[-_]/g, "").toLowerCase();
-    const meant = /^tools?$/.test(word) ? "tools" : /^disallowedtools?$/.test(word) ? "disallowedTools" : "";
-    if (meant && wrong !== meant) {
-      errors.push(`TOOLS: Claude Code ignores '${wrong}'${meant === "tools" && !("tools" in fm) ? ", so this persona gets every tool" : ""}. The key is '${meant}'.`);
-    }
+  // ── 3. Keys and tools ───────────────────────────────────────────────────
+  // Claude Code ignores a key in any other spelling and says nothing, so a persona keeps what its author thinks it lost
+  const open = "tools" in fm || "disallowedTools" in fm ? "" : ", so this persona gets every tool";
+  for (const key of Object.keys(fm).filter((k) => !KNOWN_FIELDS.includes(k))) {
+    const [word, field] = [plain(key), meant(key, KNOWN_FIELDS)];
+    const wrong = shown(key);
     if (/^allowedtools?$/.test(word)) {
       errors.push(
         "tools" in fm
           ? `TOOLS: Claude Code ignores '${wrong}' in a sub-agent; only 'tools' counts. Remove '${wrong}'.`
-          : `TOOLS: Claude Code ignores '${wrong}' in a sub-agent, so this persona gets every tool. ` +
-              `Rename the key to 'tools'.`
+          : `TOOLS: Claude Code ignores '${wrong}' in a sub-agent${open}. Rename the key to 'tools'.`
       );
+    } else if (/tool(?!chain|ing|tip)/.test(word) || field === "tools" || field === "disallowedTools" || (open && LIMITS.test(word))) {
+      errors.push(`TOOLS: Claude Code ignores '${wrong}'${open}. It reads 'tools' (what the persona may use) and 'disallowedTools' (what it may not).`);
+    } else if (field && !(field in fm) && key !== "mode") { // a key of OpenCode, no slip of `model`
+      errors.push(`FRONTMATTER: Claude Code ignores '${wrong}'. The key is '${field}'.`);
+    }
+  }
+  // The name of a tool counts only as Claude Code writes it: `bash` in `disallowedTools` takes nothing away
+  for (const key of ["tools", "disallowedTools"]) {
+    if (fm[key] === "(block)") errors.push(`TOOLS: '${key}' holds a map. Claude Code reads names with commas between them, or a list.`);
+    for (const name of splitTools(fm[key] ?? []).map((tool) => tool.replace(/\(.*/s, ""))) {
+      if (!name || name.includes("*") || name.startsWith("mcp__") || KNOWN_TOOLS.includes(name)) continue;
+      const tool = /^mcp/i.test(name) ? "mcp__<server>" : meant(name, KNOWN_TOOLS);
+      if (tool || /[^\w-]/.test(name)) {
+        errors.push(`TOOLS: '${shown(name)}' in '${key}' is the name of no tool, so it ${key === "tools" ? "gives nothing" : "takes nothing away"}. ${tool ? `The name is '${tool}'` : "Put a comma between two names"}.`);
+      }
     }
   }
 
