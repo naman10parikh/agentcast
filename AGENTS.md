@@ -7,7 +7,7 @@
 agentcast owns the **sub-agents** part of an agent's harness. It keeps a library of six reusable personas
 (researcher, code-reviewer, test-writer, security-reviewer, architect, qa-tester), installs them into a project's
 `.claude/agents/`, and checks any persona against what Claude Code reads today: `name` and `description` required,
-`tools` as the allowlist (never `allowed-tools`), valid model and permission values, and the flat path. It scores
+`tools` as the allowlist (never `allowed-tools`), valid model and permission values, and a path under `.claude/agents/`. It scores
 personas on a 10-point rubric, routes a task to the right persona, and shows what an outside persona can do
 before you install it, running any commands it carries inside an E2B microVM.
 
@@ -18,7 +18,7 @@ before you install it, running any commands it carries inside an E2B microVM.
 | CLI | `npx -y -p github:naman10parikh/agentcast agentcast list` | The library: id, job and tools |
 | CLI | `agentcast add <id> [--dir=.claude/agents] [--force]` | Copies a persona into the project and validates it |
 | CLI | `agentcast validate [--dir <path> \| --file <path> \| --library]` | Problems with the path, required keys, name, a key or a tool in another spelling (`allowed-tools`, `permission-mode`, `bash`), and fixed values such as `model`; a key or a tool that resembles none that Claude Code knows passes; exit 1 on errors |
-| CLI | `agentcast score [--dir <path> \| --file <path> \| --library]` | The rubric score (0 to 10, pass at 7) with notes |
+| CLI | `agentcast score (--dir <path> \| --file <path> \| --library)`, one is required | The rubric score (0 to 10, pass at 7) with notes |
 | CLI | `agentcast dispatch [--json] "<task>"` | The best persona for a task and the command that installs it |
 | CLI | `agentcast trial <file\|id> [--sandbox=e2b]` | Tools, permission mode and the commands a persona carries; with E2B, what each command did |
 | CLI | `agentcast recall "<query>"` | The best matching sections of agentcast's memory and library |
