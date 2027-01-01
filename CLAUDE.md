@@ -12,7 +12,8 @@
   with a problem is reported back at once; two more hooks append to `observability/runs.jsonl`. That log keeps the first 200
   characters of every Bash command in plain text, so never type a key into a command.
 - **MCP:** the root `.mcp.json` starts the published server through `npx` (safe for anyone who installs the
-  plugin). To use this checkout's own server instead, run `claude --mcp-config .mcp.dev.json`.
+  plugin). To use this checkout's own server instead, run `claude --mcp-config .mcp.dev.json --strict-mcp-config`
+  (without the last flag both servers run).
 - **E2B:** `npm test` skips the live trial unless both `E2B_API_KEY` and `AGENTCAST_LIVE_E2B=1` are set, since each run boots a paid sandbox.
 
 ## No External Dependencies
