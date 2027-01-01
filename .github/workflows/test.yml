@@ -18,3 +18,5 @@ jobs:
         run: npm run eval # the rubric over every persona, then the golden validator and routing cases
       - name: Check this repository's own sub-agents
         run: node bin/agentcast.mjs validate --dir .claude/agents
+      - name: Tests of the guards in .claude/hooks
+        run: node --test .claude/hooks/check-guards.mjs
